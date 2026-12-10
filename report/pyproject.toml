@@ -3,7 +3,8 @@ name = "report"
 version = "0.1.0"
 description = "Helper scripts for survey reports"
 readme = "README.md"
-requires-python = "~=3.11.18"
+# Let's keep as reference what Debian ships
+requires-python = "~=3.13.18"
 dependencies = [
     "beautifulsoup4>=4.13.4",
     "kaleido~=0.2.1",

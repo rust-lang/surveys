@@ -3,11 +3,15 @@ name = "surveys"
 version = "0.1.0"
 description = "Workspace for rust-lang/surveys."
 readme = "README.md"
-requires-python = "~=3.11.18"
+# Let's keep as reference what Debian ships
+requires-python = "~=3.13.18"
 dependencies = ["report"]
 
 [tool.uv]
 exclude-newer = false
+required-environments = [
+    "sys_platform == 'linux' and platform_machine == 'x86_64'"
+]
 
 [tool.uv.sources]
 report = { workspace = true }
