@@ -54,6 +54,10 @@ class ChartReport:
     def keep(self, keys: List[str]):
         self.charts = {k: v for (k, v) in self.charts.items() if k in keys}
 
+    def keep_last_n(self, n: int):
+        assert n > 0
+        self.charts = {k: v for (k, v) in list(self.charts.items())[-n:]}
+
     def add_bar_chart(self, name: str, question: Question, *baselines: Question, **kwargs):
         questions = [question] + list(baselines)
 
