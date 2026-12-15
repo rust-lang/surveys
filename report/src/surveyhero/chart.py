@@ -188,7 +188,7 @@ def make_bar_chart(
         yaxis_range=range,
         yaxis_ticksuffix="%",
         yaxis_fixedrange=True,
-        title_text=format_title(questions[0], include_kind=True),
+        title_text=format_title(questions[-1], include_kind=True),
         plot_bgcolor="rgb(255, 255, 255)",
         showlegend=multiyear,
         uniformtext=dict(
