@@ -200,6 +200,24 @@ class Question:
     def shallow_copy(self) -> "Question":
         return dataclasses.replace(self)
 
+    def matrix_to_simple_aggregated(self, db: "SurveyFullAnswers") -> "Question":
+        """
+        Convert a matrix question to a simple question.
+        Each row is treated as a separate answer.
+        The answer is considered answered if any column for that row is not NaN.
+        """
+        assert isinstance(self.kind, MatrixQuestion)
+
+        df = db.get_df_for_question(self)
+        return Question(
+            id=self.id,
+            year=self.year,
+            question=self.question,
+            total_responses=len(df.dropna(axis=0, how="all")),
+            kind=SimpleQuestion(
+                answers=[Answer(answer=col, count=df[col].count()) for col
+                         in df.columns]))
+
 
 def rating_to_simple_question(question: Question) -> Question:
     assert isinstance(question.kind, RatingQuestion)
@@ -368,10 +386,17 @@ class SurveyFullAnswers:
         return df
 
     def get_df_for_question(self, question: Question) -> pd.DataFrame:
-        assert isinstance(question.kind, SimpleQuestion)
-        answer_count = len(question.kind.answers)
-        col = self.get_column(question.question)
-        return self.get_answer_columns(col, answer_count=answer_count)
+        if isinstance(question.kind, SimpleQuestion):
+            answer_count = len(question.kind.answers)
+            col = self.get_column(question.question)
+            return self.get_answer_columns(col, answer_count=answer_count)
+        elif isinstance(question.kind, MatrixQuestion):
+            answer_count = len(question.kind.answer_groups)
+            col = self.get_column(question.question)
+            return self.get_answer_columns(col, answer_count=answer_count)
+        else:
+            raise Exception(
+                f"Invalid question kind {question.kind} for question {question.question}")
 
     def get_column(self, question_or_id: int | str) -> Column:
         if isinstance(question_or_id, int):
