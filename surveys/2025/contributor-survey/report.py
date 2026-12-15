@@ -18,10 +18,10 @@ REPORT_SCRIPT_DIR = ROOT_DIR / "report"
 sys.path.insert(0, str(REPORT_SCRIPT_DIR))
 
 from surveyhero.chart import make_histogram_chart, make_chart
-from surveyhero.parser import parse_surveyhero_report, parse_surveyhero_answers
+from surveyhero.parser import parse_surveyhero_summary, parse_surveyhero_answers
 from surveyhero.render import render_report_to_pdf
 from surveyhero.report import ChartReport
-from surveyhero.survey import Question, SurveyFullAnswers, SurveyReport
+from surveyhero.survey import Question, SurveyFullAnswers, SurveySummary
 
 
 def print_answers(a: Question, b: Question):
@@ -37,7 +37,7 @@ def print_answers(a: Question, b: Question):
         print(answer, has_a, has_b)
 
 
-def print_question_index(old: SurveyReport, new: SurveyReport, path: Path):
+def print_question_index(old: SurveySummary, new: SurveySummary, path: Path):
     old_index = 0
     new_index = 0
 
@@ -53,7 +53,7 @@ def print_question_index(old: SurveyReport, new: SurveyReport, path: Path):
                 new_index += 1
 
 
-def print_answer_index(answers: SurveyFullAnswers, report: SurveyReport, path: Path):
+def print_answer_index(answers: SurveyFullAnswers, report: SurveySummary, path: Path):
     with open(path, "w") as f:
         for (index, question) in enumerate(answers.questions):
             if any(question == q.question for q in report.questions) and index > 0:
@@ -79,8 +79,8 @@ def assert_same(q_summary: Question, q_answers: Question):
 
 
 def analyze(including_secret_data: bool) -> ChartReport:
-    summary = parse_surveyhero_report(Path(ROOT_DIR / "data/2025/contributor/summary.csv"),
-                                      year=2025)
+    summary = parse_surveyhero_summary(Path(ROOT_DIR / "data/2025/contributor/summary.csv"),
+                                       year=2025)
     db = parse_surveyhero_answers(
         Path(ROOT_DIR / "data/2025/contributor/responses.csv"), year=2025, summary=summary)
 
