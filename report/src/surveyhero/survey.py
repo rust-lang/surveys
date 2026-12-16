@@ -135,6 +135,12 @@ class Question:
             Answer(answer, count) for (answer, count) in sorted(answers.items(), key=lambda i: i[0])
         ]))
 
+    def add_empty_answers(self, *answers: str) -> "Question":
+        assert self.is_simple()
+        for answer in answers:
+            self.kind.answers.append(Answer(answer=answer, count=0))
+        return self
+
     def filter_answers(self, func: Callable[[Answer], bool]) -> "Question":
         assert self.is_simple()
 
