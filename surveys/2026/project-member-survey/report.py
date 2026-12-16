@@ -1,21 +1,19 @@
+import json
 import math
 import random
-import sys
 from collections import defaultdict
 from pathlib import Path
-from typing import List, Iterable, Callable
-import json
+from typing import Iterable
 
 import numpy as np
 import pandas as pd
 from plotly.graph_objs import Figure
 
-from surveyhero.utils import is_nan, inspect_open_answers
-from surveyhero.chart import make_histogram_chart, make_chart
+from surveyhero.chart import make_chart
 from surveyhero.parser import parse_surveyhero_summary, parse_surveyhero_answers
 from surveyhero.render import render_report_to_pdf
 from surveyhero.report import ChartReport
-from surveyhero.survey import Question, SurveyFullAnswers, SurveySummary
+from surveyhero.utils import is_nan
 
 ROOT_DIR = Path(__file__).absolute().parent.parent.parent.parent
 
@@ -31,42 +29,26 @@ def analyze(including_secret_data: bool) -> ChartReport:
     db = parse_surveyhero_answers(
         Path(ROOT_DIR / "data/2026/member/responses.csv"), year=2026, summary=summary)
 
-    # Normalize
-    def normalize_money(money: str) -> str:
-        if money in ("never", "(not practical for me)"):
-            return "never"
-        if isinstance(money, float) and np.isnan(money):
-            return str(money)
-
-        if money.endswith("$"):
-            money = money[:-1]
-        if "-" in money:
-            money = money.split("-")[-1]
-        money = money.replace(",", "").replace(".", "")
-        return str(int(money))
-
-    money_columns = ["4-5 days per week (full-time)", "2-3 days per week (part-time)",
-                     "1 day per week or less"]
-    # for col in money_columns:
-    #     db.df[col] = db.df[col].apply(normalize_money)
+    # money_columns = ["4-5 days per week (full-time)", "2-3 days per week (part-time)",
+    #                  "1 day per week or less"]
     username_name = "What is your GitHub username?"
 
-    def fixup_reward(username: str, fixup: Callable[[int], int]):
-        df = db.df
-        row_index = df[df[username_name] == username].index[0]
-        for col in money_columns:
-            value = df.at[row_index, col]
-            if value != "never" and not is_nan(value):
-                print(f"Changing {value} to {fixup(value)}")
-                df.at[row_index, col] = fixup(value)
-
-    try:
-        with open("usernames_yearly_to_monthly.csv", "r") as f:
-            for row in f:
-                username = row.strip()
-                fixup_reward(username, lambda v: int(v) / 12)
-    except FileNotFoundError:
-        pass
+    # def fixup_reward(username: str, fixup: Callable[[int], int]):
+    #     df = db.df
+    #     row_index = df[df[username_name] == username].index[0]
+    #     for col in money_columns:
+    #         value = df.at[row_index, col]
+    #         if value != "never" and not is_nan(value):
+    #             print(f"Changing {value} to {fixup(value)}")
+    #             df.at[row_index, col] = fixup(value)
+    #
+    # try:
+    #     with open("usernames_yearly_to_monthly.csv", "r") as f:
+    #         for row in f:
+    #             username = row.strip()
+    #             fixup_reward(username, lambda v: int(v) / 12)
+    # except FileNotFoundError:
+    #     pass
 
     open1 = db.open_answers_raw(
         "Do you have any other comments regarding Rust Project contributor funding and its sustainability?")
@@ -119,7 +101,6 @@ def analyze(including_secret_data: bool) -> ChartReport:
     contrib_reason_name = "Why did you start contributing to the Rust Project?"
     report.add_bar_chart("why-did-you-start-contributing",
                          db.q_simple_multi(contrib_reason_name),
-                         sort_by_pct=False,
                          xaxis_tickangle=45)
 
     contrib_start_name = "When did you start contributing to the Rust Project?"
@@ -131,6 +112,20 @@ def analyze(including_secret_data: bool) -> ChartReport:
     are_you_funded_name = "Are you funded for your Rust Project contributions?"
     are_you_funded_q = db.q_simple_single(are_you_funded_name)
     report.add_bar_chart("are-you-funded", are_you_funded_q,
+                         sort_by_pct=False,
+                         xaxis_tickangle=45)
+
+    are_you_funded_comparison_q = are_you_funded_q.with_title(
+        lambda t: f"{t}\n(comparison with 2025)")
+    are_you_funded_comparison_q = are_you_funded_comparison_q.combine_answers({
+        "Yes, I am currently funded for (at least some of) my contributions": [
+            "Yes, significant funding (e.g. it is my job)",
+            "Yes, partial funding (e.g. it covers at least some expenses)",
+            "Yes, symbolical funding (e.g. it buys me a cup of coffee)"
+        ]
+    })
+    report.add_bar_chart("are-you-funded-comparison", are_you_funded_comparison_q,
+                         db_2025.q_simple_single(are_you_funded_name),
                          sort_by_pct=False,
                          xaxis_tickangle=45)
 
@@ -151,15 +146,22 @@ def analyze(including_secret_data: bool) -> ChartReport:
 
     are_you_funded_df = db.df[are_you_funded_name].apply(
         lambda v: map_nan(v, lambda v: "yes" if v.startswith("Yes") else "no"))
+    were_you_ever_funded_df = db.df[are_you_funded_name].apply(
+        lambda v: map_nan(v, lambda
+            v: "no" if v == "No, I never received any funding for them" else "yes"))
+
+    def normalize_contribution_start(start: str) -> str:
+        return start[len("During "):] if isinstance(start, str) and start.startswith(
+            "During ") else start
 
     funded_df = defaultdict(list)
-    for (funded, teams, start) in zip(are_you_funded_df,
-                                      db.df["What Rust teams are you a part of?"],
-                                      contribution_start_df):
-        for team in iterate_teams(teams):
-            funded_df["funded"].append(funded)
-            funded_df["team"].append(team)
-            funded_df["start"].append(start)
+    for (funded, ever_funded, start) in zip(are_you_funded_df,
+                                            were_you_ever_funded_df,
+                                            contribution_start_df):
+        funded_df["funded"].append(funded)
+        funded_df["ever-funded"].append(ever_funded)
+        funded_df["start"].append(normalize_contribution_start(start))
+    funded_df = pd.DataFrame(funded_df).dropna(subset=["start"])
 
     def update_facet_title(annotation):
         original = annotation.text
@@ -171,31 +173,77 @@ def analyze(including_secret_data: bool) -> ChartReport:
         return fig
 
     category_order_start_contributing = [
-        "During 2018 or before",
-        "During 2019 or 2020",
-        "During 2021 or 2022",
-        "During 2023 or 2024",
-        "During 2025"
+        "2018 or before",
+        "2019 or 2020",
+        "2021 or 2022",
+        "2023 or 2024",
+        "2025",
+        "2026"
     ]
 
     def draw_funded_per_start_contributing() -> Figure:
+        df = funded_df[["funded", "start"]]
         return shorten_annotations(
-            make_chart(are_you_funded_q, funded_df,
-                       x="funded",
-                       kind="bar",
-                       facet_col="start",
-                       category_orders=dict(start=category_order_start_contributing)))
+            make_chart(are_you_funded_q.with_title(
+                lambda t: f"{t}\n(per year when you started contributing)"), df,
+                x="funded",
+                kind="bar",
+                facet_col="start",
+                category_orders=dict(start=category_order_start_contributing)))
 
     report.add_custom_chart("are-you-funded-per-start-of-contribution",
                             draw_funded_per_start_contributing)
 
-    funded_df = pd.DataFrame(funded_df)
-    funded_df = funded_df[
-        funded_df["team"].isin(("compiler", "libs", "leadership council", "cargo", "rustup",
-                                "clippy", "infra", "libs-contributors", "rustdoc", "crates.io"))]
+    def were_you_ever_funded() -> Figure:
+        df = funded_df[["ever-funded", "start"]]
+        label = "Were you ever funded?"
+        df = df.rename(columns={
+            "ever-funded": label
+        })
+
+        fig = shorten_annotations(
+            make_chart(
+                are_you_funded_q.with_title(
+                    lambda t: "People who were never funded (per start of contributions)"),
+                df,
+                x=label,
+                kind="bar",
+                facet_col="start",
+                category_orders=dict(
+                    start=category_order_start_contributing)))
+        fig.update_xaxes(title_text="")
+        fig.update_layout(margin_b=70)
+        fig.add_annotation(
+            text="Were you ever funded?",
+            x=0.5, xref="paper", xanchor="center",
+            y=0, yref="paper", yanchor="top",
+            yshift=-40,
+            font_size=16,
+            showarrow=False
+        )
+        return fig
+
+    report.add_custom_chart("were-you-ever-funded-per-start-of-contribution",
+                            were_you_ever_funded)
+
+    funded_per_team_df = defaultdict(list)
+    for (funded, teams, start) in zip(are_you_funded_df,
+                                      db.df["What Rust teams are you a part of?"],
+                                      contribution_start_df):
+        for team in iterate_teams(teams):
+            funded_per_team_df["funded"].append(funded)
+            funded_per_team_df["team"].append(team)
+            funded_per_team_df["start"].append(normalize_contribution_start(start))
+    funded_per_team_df = pd.DataFrame(funded_per_team_df)
 
     def draw_funded_per_team() -> Figure:
-        fig = make_chart(are_you_funded_q, funded_df,
+        df = funded_per_team_df[
+            funded_per_team_df["team"].isin(
+                ("compiler", "libs", "leadership council", "cargo", "rustup",
+                 "clippy", "infra", "libs-contributors", "rustdoc",
+                 "crates.io"))]
+        df = df[["funded", "team"]]
+        fig = make_chart(are_you_funded_q, df,
                          x="funded",
                          kind="bar",
                          facet_col="team")
@@ -213,32 +261,49 @@ def analyze(including_secret_data: bool) -> ChartReport:
     #                      db.open_answers(why_not_funded_name))
 
     how_much_time_name = "How much time do you spend contributing to the Rust Project monthly?"
-    how_much_time_df = db.df[how_much_time_name]
-    # how_much_time_df = how_much_time_df.apply(lambda v: map_nan(v, lambda v: v if v < 500 else 160))
-    how_much_time_df = pd.DataFrame({
-        "Hours per month": how_much_time_df
+    df_2025 = pd.DataFrame({
+        "Hours per month": db_2025.df[how_much_time_name],
+        "year": 2025
     }).dropna()
+    df_2026 = pd.DataFrame({
+        "Hours per month": db.df[how_much_time_name],
+        "year": 2026
+    }).dropna()
+    how_much_time_df = pd.concat((df_2025, df_2026))
+    how_much_time_df["Hours per month"] = how_much_time_df["Hours per month"].apply(
+        lambda v: v if v < 500 else 160)
 
     time_q = (
         db.q_simple_single(how_much_time_name)
         .integer_answers()
-        # .combine_answers({
-        #     "160": ["160", "1000"]
-        # })
     )
+
     report.add_custom_chart("how-much-time-do-you-spend-contributing",
                             lambda: make_chart(time_q, how_much_time_df, y="Hours per month",
-                                               kind="box", points="all"))
+                                               kind="box", color="year", points="all"))
 
+    how_much_time_df_2026 = how_much_time_df[how_much_time_df["year"] == 2026]
     report.add_custom_chart("how-much-time-do-you-spend-contributing-cdf",
-                            lambda: make_chart(time_q, how_much_time_df, x="Hours per month",
+                            lambda: make_chart(time_q, how_much_time_df_2026, x="Hours per month",
                                                kind="cdf"))
 
     funded_ratio_name = "How much of your time spent on Rust Project contributions is funded?"
-    funded_ratio_df = db.df[funded_ratio_name]
-    funded_ratio_df = funded_ratio_df.apply(lambda v: map_nan(v, lambda v: min(v, 100)))
+    funded_ratio_df = pd.concat((
+        pd.DataFrame({
+            "ratio": db.df[funded_ratio_name],
+            "year": 2026
+        }),
+        pd.DataFrame({
+            "ratio": db_2025.df[funded_ratio_name],
+            "year": 2025
+        })
+    ))
+
+    funded_ratio_df["ratio"] = funded_ratio_df["ratio"].apply(
+        lambda v: map_nan(v, lambda v: min(v, 100)))
     funded_ratio_df = pd.DataFrame({
-        "% of contributions funded": funded_ratio_df
+        "% of contributions funded": funded_ratio_df["ratio"],
+        "year": funded_ratio_df["year"]
     }).dropna()
     funded_ratio_q = (
         db.q_simple_single(funded_ratio_name)
@@ -246,16 +311,27 @@ def analyze(including_secret_data: bool) -> ChartReport:
         .map_answers(lambda c: int((int(c) / 160) * 100) if int(c) > 100 else c)
     )
     report.add_custom_chart("how-much-time-is-funded",
-                            lambda: make_histogram_chart(funded_ratio_q,
-                                                         x_label="% of contributions funded"))
+                            lambda: make_chart(funded_ratio_q,
+                                               funded_ratio_df,
+                                               kind="histogram",
+                                               x="% of contributions funded",
+                                               facet_col="year",
+                                               category_orders={"year": [2025, 2026]}))
     report.add_custom_chart("how-much-time-is-funded-cdf",
-                            lambda: make_chart(funded_ratio_q, funded_ratio_df,
+                            lambda: make_chart(funded_ratio_q,
+                                               funded_ratio_df[funded_ratio_df["year"] == 2026],
                                                x="% of contributions funded",
                                                kind="cdf"))
 
     funded_name = "How are you funded for your Rust Project contributions?"
-    report.add_bar_chart("how-are-you-funded", db.q_simple_multi(funded_name), xaxis_tickangle=45)
-    report.add_wordcloud("how-are-you-funded-wordcloud", db.open_answers(funded_name))
+    report.add_bar_chart(
+        "how-are-you-funded",
+        db.q_simple_multi(funded_name),
+        db_2025.q_simple_multi(funded_name),
+        xaxis_tickangle=45,
+        bar_label_vertical=True,
+    )
+    # report.add_wordcloud("how-are-you-funded-wordcloud", db.open_answers(funded_name))
 
     report.add_bar_chart("how-long-have-you-been-funded", db.q_simple_single(
         "How long have you been funded for your Rust Project contributions?"), xaxis_tickangle=45,
@@ -271,11 +347,18 @@ def analyze(including_secret_data: bool) -> ChartReport:
                          sort_by_pct=False)
 
     likely_lose_name = "How likely is it that you will lose your funding in the near future?"
-    report.add_bar_chart("how-likely-to-lose-funding", db.q_simple_single(likely_lose_name),
-                         xaxis_tickangle=45,
-                         sort_by_pct=False)
+    report.add_bar_chart(
+        "how-likely-to-lose-funding",
+        db.q_simple_single(likely_lose_name),
+        db_2025.q_simple_single(likely_lose_name).add_empty_answers("I have no idea"),
+        xaxis_tickangle=45,
+        sort_by_pct=False
+    )
 
     contributions_directed_name = "Are your contributions directed by your source of funding?"
+    with open("directed-funding.txt", "w") as f:
+        for answer in db.open_answers(contributions_directed_name):
+            f.write(f"{answer}\n---\n\n")
     # inspect_open_answers(db.open_answers(contributions_directed_name))
     # report.add_bar_chart("are-contributions-directed",
     #                      db.q_simple_single(contributions_directed_name))
@@ -285,41 +368,38 @@ def analyze(including_secret_data: bool) -> ChartReport:
     money_name = "How much money would you like to be paid for contributing to the Rust Project?"
     baseline_money_df = db.get_answer_columns(db.get_column(money_name), answer_count=5)
     baseline_money_df["continent"] = db.df["continent"]
-    baseline_money_df["employment-fulltime"] = db.df["4-5 days per week (full-time employment)"]
-    baseline_money_df["employment-parttime"] = db.df["2-3 days per week (part-time employment)"]
-    baseline_money_df["contracting-fulltime"] = db.df["4-5 days per week (full-time contracting)"]
-    baseline_money_df["contracting-parttime"] = db.df["2-3 days per week (part-time contracting)"]
 
     baseline_money_q = db.q_simple_multi(money_name, answer_count=5)
 
-    test_df = baseline_money_df.copy()
-    test_df["contributor"] = db.open_answers_raw("What is your GitHub username?", dropna=False)
-    test_df = test_df.dropna(subset=["contributor"])
-
-    # test_df = test_df[test_df["contributor"].isnull()]
-
-    def norm(v):
-        if is_nan(v):
-            return v
-        if v == "never":
-            return 0
-        return v
-
-    # days_name = "4-5 days per week (full-time)"
-    days_name = "2-3 days per week (part-time)"
-    test_df[days_name] = test_df[days_name].apply(norm)
-    test_df = test_df.sort_values(by=[days_name], ascending=False)
-    print(test_df[["contributor", days_name]])
+    def normalize_money(value: float | str) -> float | str:
+        if isinstance(value, str):
+            value = value.replace(",", "")
+            if value == "never" or value == "?":
+                return value
+            v = value.split("-")
+            if len(v) == 2:
+                value = v[0]
+            if value.endswith("k"):
+                value = float(value[:-1]) * 1000
+        elif np.isnan(value):
+            return value
+        try:
+            return float(value)
+        except ValueError:
+            print(f"Failed to parse {value}")
+            return "never"
 
     money_df = pd.melt(baseline_money_df, var_name="Time", value_name="USD/month",
-                       id_vars=["continent", "employment", "contracting"])
+                       id_vars=["continent"])
     money_df["Time"] = money_df["Time"].apply(lambda v: {
-        "4-5 days per week (full-time)": "4-5 days",
-        "2-3 days per week (part-time)": "2-3 days",
-        "1 day per week or less": "<= 1 day",
+        "4-5 days per week (full-time employment)": "4-5 days (empl.)",
+        "4-5 days per week (full-time contracting)": "4-5 days (contr.)",
+        "2-3 days per week (part-time employment)": "2-3 days (empl.)",
+        "2-3 days per week (part-time contracting)": "2-3 days (contr.)",
+        "1 day per week or less (contracting or grants)": "<= 1 day",
     }[v])
+    money_df["USD/month"] = money_df["USD/month"].apply(normalize_money)
     money_df = money_df[money_df["USD/month"] != "never"].dropna()
-    return report
 
     continent_category_order = [
         "USA & Canada",
@@ -339,38 +419,10 @@ def analyze(including_secret_data: bool) -> ChartReport:
                    category_orders=dict(continent=continent_category_order[:-2]))
     ))
 
-    def add_ylim(fig: Figure) -> Figure:
-        fig.update_layout(yaxis_range=[-2000, 22000])
-        return fig
-
-    money_df_employ = money_df[money_df["employment"] == 1]
-    report.add_custom_chart("how-much-money-do-you-want-per-continent-prefers-employment",
-                            lambda: shorten_annotations(
-                                add_ylim(make_chart(baseline_money_q.with_title(
-                                    lambda t: f"{t} (people who prefer employment)"),
-                                    money_df_employ,
-                                    x="Time",
-                                    y="USD/month", facet_col="continent",
-                                    xaxis_tickangle=45, kind="scatter",
-                                    category_orders=dict(continent=continent_category_order[:-2])
-                                ))
-                            ))
-
-    money_df_contract = money_df[money_df["contracting"] == 1]
-    report.add_custom_chart("how-much-money-do-you-want-per-continent-prefers-contracting",
-                            lambda: shorten_annotations(
-                                add_ylim(make_chart(baseline_money_q.with_title(
-                                    lambda t: f"{t} (people who prefer contracting)"),
-                                    money_df_contract,
-                                    x="Time",
-                                    y="USD/month", facet_col="continent",
-                                    xaxis_tickangle=45, kind="scatter",
-                                    category_orders=dict(continent=continent_category_order[:-2])
-                                ))
-                            ))
-
+    # To make the CDF easier to read
+    money_df_cdf = money_df[money_df["USD/month"] <= 22000]
     report.add_custom_chart("how-much-money-do-you-want-cdf",
-                            lambda: make_chart(baseline_money_q, money_df, x="USD/month",
+                            lambda: make_chart(baseline_money_q, money_df_cdf, x="USD/month",
                                                color="Time", kind="cdf"))
 
     funding_arrangement_name = "What funding arrangement would you prefer?"
@@ -388,12 +440,21 @@ def analyze(including_secret_data: bool) -> ChartReport:
 
     arrangement_df = pd.melt(funding_arrangement_df, var_name="Arrangement",
                              value_name="Preference", id_vars=["continent", "occupation"])
+    arrangement_df["Arrangement"] = arrangement_df["Arrangement"].map(
+        lambda v: v.split("(")[0].strip())
 
     col = "Preference (1=highest)"
     arrangement_df[col] = arrangement_df["Preference"].apply(
         lambda v: map_nan(v, lambda v: str(int(v))))
 
-    funding_category_orders = {col: [str(v) for v in range(1, 6)]}
+    arrangement_order = [
+        "Full-time employment",
+        "Full-time contracting",
+        "Part-time employment",
+        "Part-time contracting",
+        "Grants"
+    ]
+    funding_category_orders = {col: [str(v) for v in range(1, 6)], "Arrangement": arrangement_order}
     report.add_custom_chart("funding-arrangement",
                             lambda: make_chart(funding_arrangement_q, arrangement_df,
                                                "Arrangement",
@@ -436,45 +497,67 @@ def analyze(including_secret_data: bool) -> ChartReport:
                                                         category_orders=funding_category_orders,
                                                         xaxis_tickangle=45))))
 
-    contributor_list_name = "Would you potentially like to be included on a public list of contributors looking for funding?"
-    report.add_bar_chart("public-contributor-list", db.q_simple_single(contributor_list_name),
-                         xaxis_tickangle=45)
-    report.add_wordcloud("public-contributor-list-wordcloud",
-                         db.open_answers(contributor_list_name))
-
-    work_q = db.q_simple_multi("What kind of work do you do within the Rust Project?")
-    work_q = work_q.rename_answers({
+    work_q = summary.q_by_text("What kind of work do you do in the Rust Project?")
+    answers_map = {
         "Communication (e.g. writing blog posts, release notes, preparing for meetings or taking minutes)": "Communication"
-    })
-    report.add_bar_chart("what-kind-of-work-do-you-do",
-                         work_q,
-                         xaxis_tickangle=45,
-                         bar_label_vertical=True
-                         )
-    report.add_wordcloud("what-kind-of-work-do-you-do-wordcloud",
-                         db.open_answers(work_q.question))
+    }
+    work_q = work_q.rename_answers(answers_map)
 
-    area_q = db.q_simple_multi("What parts of the Rust Project do you typically contribute to?")
-    report.add_bar_chart("what-area-do-you-contribute-to",
-                         area_q,
-                         xaxis_tickangle=45)
-    report.add_wordcloud("what-area-do-you-contribute-to-wordcloud",
-                         db.open_answers(area_q.question))
-
-    teams_q = (
-        db.q_simple_single(
-            "What Rust teams are you a part of?")
-        .expand_answers(iterate_teams)
-        .filter_answers(lambda a: a.count > 1)
-        .with_title(lambda t: f"{t} (filtered teams with less than 2 responses)")
+    work_q_aggregated = work_q.matrix_to_simple_aggregated(db)
+    report.add_bar_chart(
+        "what-kind-of-work-do-you-do",
+        work_q_aggregated.rename_answers(answers_map),
+        bar_label_vertical=True,
+        xaxis_tickangle=45
     )
-    report.add_bar_chart("what-teams-are-you-a-part-of", teams_q,
-                         bar_label_vertical=True,
-                         xaxis_tickangle=45)
 
-    report.add_bar_chart("what-is-your-occupation", db.q_simple_multi(occupation_name),
-                         xaxis_tickangle=45)
-    report.add_wordcloud("what-is-your-occupation-wordcloud", db.open_answers(occupation_name))
+    report.add_matrix_chart("what-kind-of-work-do-you-do-per-funding",
+                            work_q,
+                            horizontal=True,
+                            legend_params=dict(
+                                orientation="h",
+                                y=-0.05,
+                            ),
+                            textposition="inside",
+                            height=800
+                            )
+
+    area_q = summary.q_by_text("What parts of the Rust Project do you typically contribute to?")
+    area_q_aggregated = area_q.matrix_to_simple_aggregated(db)
+    report.add_bar_chart(
+        "what-area-do-you-contribute-to",
+        area_q_aggregated,
+        xaxis_tickangle=45,
+        bar_label_vertical=True
+    )
+    # report.add_wordcloud("what-area-do-you-contribute-to-wordcloud",
+    #                      db.open_answers(area_q.question))
+
+    report.add_matrix_chart("what-area-do-you-contribute-to-per-funding",
+                            area_q,
+                            horizontal=True,
+                            legend_params=dict(
+                                orientation="h",
+                                y=-0.05,
+                            ),
+                            textposition="inside",
+                            height=800
+                            )
+
+    # teams_q = (
+    #     db.q_simple_single(
+    #         "What Rust teams are you a part of?")
+    #     .expand_answers(iterate_teams)
+    #     .filter_answers(lambda a: a.count > 1)
+    #     .with_title(lambda t: f"{t} (filtered teams with less than 2 responses)")
+    # )
+    # report.add_bar_chart("what-teams-are-you-a-part-of", teams_q,
+    #                      bar_label_vertical=True,
+    #                      xaxis_tickangle=45)
+
+    # report.add_bar_chart("what-is-your-occupation", db.q_simple_multi(occupation_name),
+    #                      xaxis_tickangle=45)
+    # report.add_wordcloud("what-is-your-occupation-wordcloud", db.open_answers(occupation_name))
 
     if not including_secret_data:
         return report
@@ -486,7 +569,14 @@ def analyze(including_secret_data: bool) -> ChartReport:
         for c in companies:
             if not c:
                 continue
-            if "Rust Project" in c or c.lower() in ("rust foundation", "rust fundation"):
+            if "Huawei in" in c:
+                continue
+            if "hexcat" in c.lower():
+                c = "Hexcat"
+            if "rustnl" in c.lower():
+                c = "RustNL"
+            if "Rust Project" in c or c.lower() in ("rust foundation",
+                                                    "rust fundation") or "rust foundation" in c.lower():
                 c = "Rust Foundation"
             lower = c.lower()
             if lower[0].isdigit():
@@ -506,7 +596,7 @@ def analyze(including_secret_data: bool) -> ChartReport:
             "Which companies/organizations fund your contributions to the Rust Project?")
         .expand_answers(normalize_company)
         .combine_answers({
-            "None": ["None", "No", "I do all of it in my free time."]
+            "None": ["None", "No", "-"]
         })
     )
     report.add_bar_chart("companies-funding", companies_q, xaxis_tickangle=45,
@@ -515,14 +605,15 @@ def analyze(including_secret_data: bool) -> ChartReport:
     real_money_name = "How much money do you receive for your Rust Project contributions?"
     real_money_q = db.q_simple_single(real_money_name).integer_answers()
 
-    # print(
-    #     db.df[[real_money_name, username_name]].sort_values(by=[real_money_name], ascending=False))
+    print(
+        db.df[[real_money_name, username_name]].sort_values(by=[real_money_name], ascending=False))
 
     real_money_df = pd.DataFrame({
         "USD/hour": db.df[real_money_name],
         "continent": db.df["continent"],
-        "start": db.df[contrib_start_name]
+        "start": db.df[contrib_start_name].map(normalize_contribution_start)
     }).dropna()
+    real_money_df = real_money_df[real_money_df["USD/hour"] < 1000]
     report.add_custom_chart("how-much-money-do-you-receive",
                             lambda: make_chart(real_money_q, real_money_df, y="USD/hour",
                                                kind="box", points="all"))
@@ -557,13 +648,12 @@ if __name__ == "__main__":
     random.seed(42)
     np.random.seed(42)
 
-    report = analyze(including_secret_data=False)
-    # report.charts["how-much-money-do-you-want-cdf"].render_fn().write_html("cdf.html")
-    # report.charts["are-you-funded-per-team"].render_fn().write_html("funded-per-team.html")
+    secret = False
+    report = analyze(including_secret_data=secret)
 
     render_report_to_pdf(
         report,
-        Path(__file__).parent / "member-survey-2026-report.pdf",
+        Path(__file__).parent / f"member-survey-2026-report{'-secret' if secret else ''}.pdf",
         "Rust Member survey 2026 report",
         include_labels=True
     )
