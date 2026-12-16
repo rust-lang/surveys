@@ -115,9 +115,12 @@ class Question:
         return dataclasses.replace(self, kind=SimpleQuestion(answers=answers))
 
     def integer_answers(self) -> "Question":
+        return self.map_answers(lambda a: str(int(float(a))))
+
+    def map_answers(self, func: Callable[[str], str]) -> "Question":
         assert self.is_simple()
         return dataclasses.replace(self, kind=SimpleQuestion(answers=[
-            Answer(answer=str(int(float(answer.answer))), count=answer.count) for answer in
+            Answer(answer=func(answer.answer), count=answer.count) for answer in
             self.kind.answers
         ]))
 
@@ -131,6 +134,12 @@ class Question:
         return dataclasses.replace(self, kind=SimpleQuestion(answers=[
             Answer(answer, count) for (answer, count) in sorted(answers.items(), key=lambda i: i[0])
         ]))
+
+    def add_empty_answers(self, *answers: str) -> "Question":
+        assert self.is_simple()
+        for answer in answers:
+            self.kind.answers.append(Answer(answer=answer, count=0))
+        return self
 
     def filter_answers(self, func: Callable[[Answer], bool]) -> "Question":
         assert self.is_simple()
@@ -196,6 +205,24 @@ class Question:
 
     def shallow_copy(self) -> "Question":
         return dataclasses.replace(self)
+
+    def matrix_to_simple_aggregated(self, db: "SurveyFullAnswers") -> "Question":
+        """
+        Convert a matrix question to a simple question.
+        Each row is treated as a separate answer.
+        The answer is considered answered if any column for that row is not NaN.
+        """
+        assert isinstance(self.kind, MatrixQuestion)
+
+        df = db.get_df_for_question(self)
+        return Question(
+            id=self.id,
+            year=self.year,
+            question=self.question,
+            total_responses=len(df.dropna(axis=0, how="all")),
+            kind=SimpleQuestion(
+                answers=[Answer(answer=col, count=df[col].count()) for col
+                         in df.columns]))
 
 
 def rating_to_simple_question(question: Question) -> Question:
@@ -365,10 +392,17 @@ class SurveyFullAnswers:
         return df
 
     def get_df_for_question(self, question: Question) -> pd.DataFrame:
-        assert isinstance(question.kind, SimpleQuestion)
-        answer_count = len(question.kind.answers)
-        col = self.get_column(question.question)
-        return self.get_answer_columns(col, answer_count=answer_count)
+        if isinstance(question.kind, SimpleQuestion):
+            answer_count = len(question.kind.answers)
+            col = self.get_column(question.question)
+            return self.get_answer_columns(col, answer_count=answer_count)
+        elif isinstance(question.kind, MatrixQuestion):
+            answer_count = len(question.kind.answer_groups)
+            col = self.get_column(question.question)
+            return self.get_answer_columns(col, answer_count=answer_count)
+        else:
+            raise Exception(
+                f"Invalid question kind {question.kind} for question {question.question}")
 
     def get_column(self, question_or_id: int | str) -> Column:
         if isinstance(question_or_id, int):
