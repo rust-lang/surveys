@@ -401,7 +401,8 @@ def make_wordcloud(answers: List[str], height=600) -> bytes:
 def make_histogram_chart(
         question: Question,
         height=800,
-        x_label: Optional[str] = None
+        x_label: Optional[str] = None,
+        **kwargs
 ) -> Figure:
     assert question.is_simple()
     assert question.is_single_answer()
@@ -421,7 +422,8 @@ def make_histogram_chart(
         nbins=20,
         labels={
             "answer": x_label or "Answer",
-        }
+        },
+        **kwargs
     )
 
     fig.update_layout(
@@ -473,6 +475,8 @@ def make_chart(
         func = px.pie
         x_name = "names"
         y_name = "values"
+    elif kind == "histogram":
+        func = px.histogram
     else:
         raise Exception(f"Unknown chart kind `{kind}`")
 
