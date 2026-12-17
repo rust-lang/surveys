@@ -188,7 +188,6 @@ Type: select all that apply (optional)
 
 - Linux
 - Windows 10/11
-- Windows 8.1 or older
 - Windows Subsystem for Linux
 - macOS
 - Other (open response)
@@ -202,7 +201,6 @@ Type: select all that apply (optional)
 
 - Linux (desktop or server)
 - Windows 10/11
-- Windows 8.1 or older
 - macOS
 - iOS
 - Android
@@ -224,8 +222,6 @@ Type: select all that apply (optional)
 - Emacs (or derivatives like Doom Emacs, Spacemacs, etc.)
 - Sublime Text
 - Visual Studio
-- Xcode
-- Atom
 - Helix
 - Zed
 - Other (open response)
@@ -300,6 +296,7 @@ Features:
 - Variadic generics
 - [Arbitrary self types](https://github.com/rust-lang/rfcs/blob/master/text/3519-arbitrary-self-types-v2.md)
 - [Enum variant types](https://github.com/rust-lang/lang-team/issues/122)
+- [Deeper allocator and memory handling support](https://goals.rust-lang.org/2026/allocators-1.0.html)
 - [Stable ABI](https://github.com/rust-lang/rust/issues/111423)
 - [Portable SIMD](https://github.com/rust-lang/portable-simd)
 - [Async functions in dyn traits](https://goals.rust-lang.org/2026/afidt-box.html)
@@ -346,9 +343,8 @@ Challenges:
 
 Options:
 
-- Big problem for me
-- Sometimes a problem
-- Could be improved, but does not limit me
+- Blocks some usage of Rust for me
+- Make usage of Rust harder, but does not block me
 - Not an issue for me at all
 
 
@@ -372,7 +368,7 @@ Features:
 - [Defining C-variadic functions in Rust](https://blog.rust-lang.org/2026/10/01/Rust-1.99.0/#extern-c-variadics) (1.99)
 - [`DropGuard`](https://blog.rust-lang.org/2026/11/12/Rust-1.100.0/#dropguard-run-a-closure-on-every-exit-path) (1.100)
 - [Never type](https://github.com/rust-lang/rust/issues/35121) (1.100)
-- [Allocator trait and better OOM handling](https://github.com/rust-lang/rust/issues/32838) (Allocator trait: 1.100)
+- [Allocator trait](https://github.com/rust-lang/rust/issues/32838) (Allocator trait: 1.100)
 
 Usage:
 
@@ -409,6 +405,7 @@ Type: select all that apply (optional)
 
 Type: select one (optional)
 
+- I use an LLM for all or almost all coding tasks
 - Daily or nearly so
 - Weekly or nearly so
 - Monthly or nearly so
