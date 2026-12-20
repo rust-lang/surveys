@@ -8,10 +8,17 @@ requires-python = "~=3.13.18"
 dependencies = ["report"]
 
 [tool.uv]
-exclude-newer = false
 required-environments = [
     "sys_platform == 'linux' and platform_machine == 'x86_64'"
 ]
+# Local configuration overrides.
+## We haven't agreed on if we want a cooldown yet, or what it should be.
+exclude-newer = false
+## We haven't agreed on requiring these, and `setuptools` doesn't publish build
+## hashes yet.
+require-build-hashes = false
+## We haven't agreed to avoid prereleases yet.
+prerelease = "if-necessary"
 
 [tool.uv.sources]
 report = { workspace = true }
